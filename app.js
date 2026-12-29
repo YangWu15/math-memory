@@ -249,7 +249,18 @@ async function goOffline() {
   try {
     const had = !!navigator.serviceWorker.controller;
     if (!had) setSync('busy', 'Saving for offline…');
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(e => { if (!had) { console.warn('sw', e); setSync('off', 'Not saved for offline yet'); } });
+    const reg = navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(e => { if (!had) { console.warn('sw', e); setSync('off', 'Not saved for offline yet'); } });
+    if (had) {                             // a new version has been saved: show it now, but never in the middle of a session
+      let fresh = false, last = now();
+      const swap = () => { if (fresh && !session && !$('.modal')) { fresh = false; flush(); location.reload(); } };
+      navigator.serviceWorker.addEventListener('controllerchange', () => { fresh = true; swap(); });
+      window.addEventListener('hashchange', () => setTimeout(swap, 0));
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        swap();                            // a home-screen app can stay open for days, so look again when it comes back
+        if (now() - last > 3600e3) { last = now(); reg.then(r => r?.update()).catch(() => {}); }
+      });
+    }
     if (!had) {
       const late = setTimeout(() => setSync('off', 'Not saved for offline yet'), 120000);
       await navigator.serviceWorker.ready; clearTimeout(late);
